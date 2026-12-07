@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>眼精疲労 20-20-20ルール タイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; }
+  .timer-ring { transition: stroke-dashoffset 1s linear; }
+  @keyframes pulse-ring { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
+  @keyframes expand-contract {
+    0%   { r: 30; opacity: 0.9; }
+    50%  { r: 70; opacity: 0.4; }
+    100% { r: 30; opacity: 0.9; }
+  }
+  .eye-circle { animation: expand-contract 3s ease-in-out infinite; }
+  #breakOverlay { transition: opacity 0.4s; }
+  canvas { max-width: 100%; }
+</style>
+</head>
+<body class="bg-gray-900 min-h-screen text-white">
+
+<!-- Break Overlay -->
+<div id="breakOverlay" class="fixed inset-0 bg-teal-900 z-50 flex flex-col items-center justify-center hidden" role="dialog" aria-modal="true" aria-label="休憩タイム">
+  <div class="text-center">
+    <div class="text-3xl font-bold text-teal-200 mb-2">👁 休憩タイム！</div>
+    <div class="text-teal-300 mb-6 text-sm">6メートル先を見て目を休めましょう</div>
+    <svg width="200" height="200" viewBox="0 0 200 200" role="img" aria-label="フォーカスアニメーション">
+      <circle cx="100" cy="100" r="30" fill="none" stroke="#5eead4" stroke-width="3" class="eye-circle"/>
+      <circle cx="100" cy="100" r="12" fill="#5eead4"/>
+      <text x="100" y="175" text-anchor="middle" fill="#99f6e4" font-size="13" font-family="sans-serif">遠くを見てください</text>
+    </svg>
+    <div id="breakCountdown" class="text-6xl font-bold text-teal-100 mt-4">20</div>
+    <div class="text-teal-400 text-sm mt-1">秒後に作業再開</div>
+    <button onclick="skipBreak()" class="mt-6 px-6 py-2 bg-teal-700 hover:bg-teal-600 rounded-lg text-sm font-medium">スキップ</button>
+  </div>
+</div>
+
+<div class="max-w-3xl mx-auto p-4">
+
+  <!-- Header -->
+  <div class="bg-gray-800 rounded-xl p-5 mb-4 flex items-center justify-between">
+    <div>
+      <h1 class="text-xl font-bold text-white">👁 20-20-20 アイブレイクタイマー</h1>
+      <p class="text-gray-400 text-xs mt-0.5">20分作業→20秒休憩で眼精疲労を予防</p>
+    </div>
+    <button onclick="openSettings()" class="text-gray-400 hover:text-white text-xl" aria-label="設定">⚙️</button>
+  </div>
+
+  <!-- Main timer -->
+  <div class="bg-gray-800 rounded-xl p-6 mb-4 flex flex-col items-center">
+    <div class="relative w-48 h-48">
+      <svg width="192" height="192" viewBox="0 0 192 192" class="absolute inset-0" role="img" aria-label="タイマー">
+        <circle cx="96" cy="96" r="84" fill="none" stroke="#374151" stroke-width="12"/>
+        <circle id="timerRing" cx="96" cy="96" r="84" fill="none" stroke="#06b6d4" stroke-width="12"
+          stroke-linecap="round" transform="rotate(-90 96 96)"
+          stroke-dasharray="527.79" stroke-dashoffset="0" class="timer-ring"/>
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center">
+        <div id="timerDisplay" class="text-5xl font-bold font-mono text-white">20:00</div>
+        <div id="timerLabel" class="text-xs text-gray-400 mt-1">作業中</div>
+      </div>
+    </div>
+    <div class="flex gap-3 mt-6">
+      <button id="startBtn" onclick="toggleTimer()" class="px-6 py-2.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg font-medium text-sm">
+        ▶ スタート
+      </button>
+      <button onclick="resetTimer()" class="px-6 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg font-medium text-sm">
+        ↺ リセット
+      </button>
+      <button onclick="toggleSound()" id="soundBtn" class="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm" aria-label="サウンドトグル">
+        🔔
+      </button>
+    </div>
+    <div id="sessionInfo" class="mt-4 text-sm text-gray-400"></div>
+  </div>
+
+  <!-- Today stats -->
+  <div class="grid grid-cols-3 gap-3 mb-4">
+    <div class="bg-gray-800 rounded-xl p-4 text-center">
+      <div class="text-2xl font-bold text-green-400" id="statTaken">0</div>
+      <div class="text-xs text-gray-400 mt-1">休憩実施</div>
+    </div>
+    <div class="bg-gray-800 rounded-xl p-4 text-center">
+      <div class="text-2xl font-bold text-red-400" id="statSkipped">0</div>
+      <div class="text-xs text-gray-400 mt-1">スキップ</div>
+    </div>
+    <div class="bg-gray-800 rounded-xl p-4 text-center">
+      <div class="text-2xl font-bold text-cyan-400" id="statCompli">-</div>
+      <div class="text-xs text-gray-400 mt-1">遵守率</div>
+    </div>
+  </div>
+
+  <!-- Weekly chart -->
+  <div class="bg-gray-800 rounded-xl p-5 mb-4">
+    <h2 class="text-sm font-bold text-gray-300 mb-3">📊 週次コンプライアンス（過去7日）</h2>
+    <canvas id="weekChart" height="120"></canvas>
+  </div>
+
+  <!-- Break log -->
+  <div class="bg-gray-800 rounded-xl p-5 mb-4">
+    <h2 class="text-sm font-bold text-gray-300 mb-3">📋 本日の休憩ログ</h2>
+    <div id="breakLog" class="space-y-1 max-h-48 overflow-y-auto text-xs text-gray-400">
+      <p class="italic">休憩記録なし</p>
+    </div>
+  </div>
+
+</div>
+
+<!-- Settings Modal -->
+<div id="settingsModal" class="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-40 hidden p-4">
+  <div class="bg-gray-800 rounded-xl p-6 w-full max-w-sm">
+    <h3 class="text-lg font-bold text-white mb-4">⚙️ 設定</h3>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">作業インターバル（分）: <span id="workIntLabel">20</span>分</label>
+        <input type="range" id="workInt" min="15" max="45" step="5" value="20" oninput="updateSettingLabels()"
+          class="w-full accent-cyan-500">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">休憩時間（秒）: <span id="breakDurLabel">20</span>秒</label>
+        <input type="range" id="breakDur" min="20" max="60" step="10" value="20" oninput="updateSettingLabels()"
+          class="w-full accent-cyan-500">
+      </div>
+    </div>
+    <div class="flex gap-2 mt-6">
+      <button onclick="applySettings()" class="flex-1 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-sm font-medium">適用</button>
+      <button onclick="closeSettings()" class="flex-1 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Settings
+let settings = { workMin: 20, breakSec: 20, sound: true };
+function loadSettings() {
+  try { const s = JSON.parse(localStorage.getItem('eye_settings')); if (s) settings = s; } catch(e) {}
+}
+function saveSettings() { localStorage.setItem('eye_settings', JSON.stringify(settings)); }
+
+// History
+let history = {};
+function loadHistory() {
+  try { history = JSON.parse(localStorage.getItem('eye_history') || '{}'); } catch(e) { history = {}; }
+}
+function saveHistory() { localStorage.setItem('eye_history', JSON.stringify(history)); }
+function todayKey() { return new Date().toISOString().slice(0, 10); }
+function todayData() {
+  const k = todayKey();
+  if (!history[k]) history[k] = { taken: 0, skipped: 0, log: [] };
+  return history[k];
+}
+
+// Timer state
+let timerInterval = null;
+let remaining = 0;
+let isRunning = false;
+let inBreak = false;
+let breakRemaining = 0;
+let breakInterval = null;
+const circumference = 2 * Math.PI * 84; // 527.79
+
+function initTimer() {
+  remaining = settings.workMin * 60;
+  updateDisplay();
+  updateRing(1.0);
+}
+
+function toggleTimer() {
+  if (!isRunning) startWork();
+  else pauseTimer();
+}
+
+function startWork() {
+  if (inBreak) return;
+  isRunning = true;
+  document.getElementById('startBtn').textContent = '⏸ 一時停止';
+  timerInterval = setInterval(tickWork, 1000);
+}
+
+function pauseTimer() {
+  isRunning = false;
+  document.getElementById('startBtn').textContent = '▶ 再開';
+  clearInterval(timerInterval);
+}
+
+function resetTimer() {
+  pauseTimer();
+  inBreak = false;
+  clearInterval(breakInterval);
+  document.getElementById('breakOverlay').classList.add('hidden');
+  initTimer();
+  document.getElementById('timerLabel').textContent = '作業中';
+  document.getElementById('startBtn').textContent = '▶ スタート';
+}
+
+function tickWork() {
+  if (remaining <= 0) {
+    clearInterval(timerInterval);
+    isRunning = false;
+    triggerBreak();
+    return;
+  }
+  remaining--;
+  updateDisplay();
+  updateRing(remaining / (settings.workMin * 60));
+}
+
+function triggerBreak() {
+  if (settings.sound) playBeep(880, 0.3, 0.3);
+  inBreak = true;
+  breakRemaining = settings.breakSec;
+  document.getElementById('breakOverlay').classList.remove('hidden');
+  document.getElementById('breakCountdown').textContent = breakRemaining;
+  document.getElementById('timerLabel').textContent = '休憩中';
+  document.getElementById('startBtn').textContent = '…休憩中';
+  breakInterval = setInterval(tickBreak, 1000);
+}
+
+function tickBreak() {
+  breakRemaining--;
+  document.getElementById('breakCountdown').textContent = breakRemaining;
+  if (breakRemaining <= 0) {
+    finishBreak(false);
+  }
+}
+
+function finishBreak(skipped) {
+  clearInterval(breakInterval);
+  document.getElementById('breakOverlay').classList.add('hidden');
+  inBreak = false;
+  const d = todayData();
+  const ts = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+  if (skipped) {
+    d.skipped++;
+    d.log.push({ ts, type: 'skip' });
+    if (settings.sound) playBeep(440, 0.1, 0.2);
+  } else {
+    d.taken++;
+    d.log.push({ ts, type: 'take' });
+    if (settings.sound) playBeep(660, 0.3, 0.3);
+  }
+  saveHistory();
+  updateStats();
+  updateLog();
+  drawWeekChart();
+  // Restart work
+  remaining = settings.workMin * 60;
+  updateDisplay();
+  updateRing(1.0);
+  document.getElementById('timerLabel').textContent = '作業中';
+  document.getElementById('startBtn').textContent = '⏸ 一時停止';
+  isRunning = true;
+  timerInterval = setInterval(tickWork, 1000);
+}
+
+function skipBreak() { finishBreak(true); }
+
+function updateDisplay() {
+  const m = Math.floor(remaining / 60);
+  const s = remaining % 60;
+  document.getElementById('timerDisplay').textContent =
+    String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function updateRing(fraction) {
+  const offset = circumference * (1 - fraction);
+  document.getElementById('timerRing').style.strokeDashoffset = offset;
+  const hue = Math.round(fraction * 180);
+  document.getElementById('timerRing').style.stroke = `hsl(${hue}, 80%, 55%)`;
+}
+
+function updateStats() {
+  const d = todayData();
+  document.getElementById('statTaken').textContent = d.taken;
+  document.getElementById('statSkipped').textContent = d.skipped;
+  const total = d.taken + d.skipped;
+  const pct = total > 0 ? Math.round(d.taken / total * 100) : '-';
+  document.getElementById('statCompli').textContent = total > 0 ? pct + '%' : '-';
+}
+
+function updateLog() {
+  const d = todayData();
+  const logEl = document.getElementById('breakLog');
+  if (!d.log.length) { logEl.innerHTML = '<p class="italic">休憩記録なし</p>'; return; }
+  logEl.innerHTML = [...d.log].reverse().map(e =>
+    `<div class="flex items-center gap-2">
+      <span class="text-gray-500">${e.ts}</span>
+      ${e.type === 'take'
+        ? '<span class="text-green-400">✓ 休憩実施</span>'
+        : '<span class="text-red-400">✕ スキップ</span>'}
+    </div>`
+  ).join('');
+}
+
+function drawWeekChart() {
+  const canvas = document.getElementById('weekChart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.parentElement.clientWidth - 40;
+  const H = 120;
+  canvas.width = W;
+  canvas.height = H;
+  ctx.clearRect(0, 0, W, H);
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const data = history[key] || { taken: 0, skipped: 0 };
+    const total = data.taken + data.skipped;
+    const pct = total > 0 ? data.taken / total : null;
+    days.push({ key, pct, label: d.toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }) });
+  }
+
+  const barW = (W - 40) / 7;
+  const maxH = H - 35;
+
+  days.forEach((day, i) => {
+    const x = 20 + i * barW + barW * 0.15;
+    const bw = barW * 0.7;
+    if (day.pct !== null) {
+      const bh = day.pct * maxH;
+      const hue = Math.round(day.pct * 120);
+      ctx.fillStyle = `hsl(${hue}, 70%, 50%)`;
+      ctx.beginPath();
+      ctx.roundRect(x, maxH - bh, bw, bh, 3);
+      ctx.fill();
+      ctx.fillStyle = '#d1fae5';
+      ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(Math.round(day.pct * 100) + '%', x + bw / 2, maxH - bh - 4);
+    } else {
+      ctx.fillStyle = '#374151';
+      ctx.beginPath(); ctx.roundRect(x, maxH - 10, bw, 10, 3); ctx.fill();
+    }
+    ctx.fillStyle = '#6b7280'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(day.label, x + bw / 2, H - 5);
+  });
+}
+
+// Sound
+let audioCtx = null;
+function playBeep(freq, gain, duration) {
+  if (!settings.sound) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.frequency.value = freq; osc.type = 'sine';
+    g.gain.setValueAtTime(gain, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.start(); osc.stop(audioCtx.currentTime + duration);
+  } catch(e) {}
+}
+
+function toggleSound() {
+  settings.sound = !settings.sound;
+  document.getElementById('soundBtn').textContent = settings.sound ? '🔔' : '🔕';
+  document.getElementById('soundBtn').setAttribute('aria-label', settings.sound ? 'サウンドオン' : 'サウンドオフ');
+  saveSettings();
+  if (settings.sound) playBeep(660, 0.2, 0.2);
+}
+
+// Settings modal
+function openSettings() {
+  document.getElementById('workInt').value = settings.workMin;
+  document.getElementById('breakDur').value = settings.breakSec;
+  updateSettingLabels();
+  document.getElementById('settingsModal').classList.remove('hidden');
+}
+function closeSettings() { document.getElementById('settingsModal').classList.add('hidden'); }
+function updateSettingLabels() {
+  document.getElementById('workIntLabel').textContent = document.getElementById('workInt').value;
+  document.getElementById('breakDurLabel').textContent = document.getElementById('breakDur').value;
+}
+function applySettings() {
+  settings.workMin = parseInt(document.getElementById('workInt').value);
+  settings.breakSec = parseInt(document.getElementById('breakDur').value);
+  saveSettings();
+  closeSettings();
+  if (!isRunning && !inBreak) initTimer();
+}
+
+// Session info
+function updateSessionInfo() {
+  const d = todayData();
+  const total = d.taken + d.skipped;
+  document.getElementById('sessionInfo').textContent =
+    total > 0 ? `本日 ${total} 回の休憩サイクル完了` : '作業を開始してください';
+}
+
+// Init
+loadSettings();
+loadHistory();
+initTimer();
+updateStats();
+updateLog();
+drawWeekChart();
+document.getElementById('soundBtn').textContent = settings.sound ? '🔔' : '🔕';
+setInterval(updateSessionInfo, 5000);
+updateSessionInfo();
+
+// Canvas roundRect polyfill
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+    this.beginPath();
+    this.moveTo(x + r, y);
+    this.lineTo(x + w - r, y); this.arcTo(x + w, y, x + w, y + r, r);
+    this.lineTo(x + w, y + h - r); this.arcTo(x + w, y + h, x + w - r, y + h, r);
+    this.lineTo(x + r, y + h); this.arcTo(x, y + h, x, y + h - r, r);
+    this.lineTo(x, y + r); this.arcTo(x, y, x + r, y, r);
+    this.closePath();
+  };
+}
+</script>
+</body>
+</html>
